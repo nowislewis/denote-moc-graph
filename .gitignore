@@ -1,0 +1,21 @@
+# 编译产物
+*.elc
+
+# Graphviz 绘图中间产物和结果
+# (以防之前配置了生成在当前目录的情况)
+*.dot
+*.svg
+*.png
+
+# Emacs 临时文件和备份文件
+*~
+.#*
+\#*\#
+
+# 临时测试目录
+notes/
+
+# 测试目录生成的动态数据
+test/test-notes/
+test/test-output/
+

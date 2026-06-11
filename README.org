@@ -1,0 +1,99 @@
+#+TITLE: denote-moc-graph
+#+AUTHOR: Lewis Liu
+#+DESCRIPTION: 基于 MOC (Map of Content) 与 Denote 链接的局部优先知识图谱可视化工具
+
+把 Denote 笔记库映射为有向图。与 Obsidian 等传统的全局力导向图不同，本工具针对常青笔记（Evergreen Notes）的生长规律，坚持一个核心理念：**MOC 不该是图上的节点，而应该是视角的「框」（Cluster）**。
+
+图谱不再是毫无意义的满屏繁星，而是可以自由缩放、渐进展开的知识大厦。
+
+* 1. 核心特性与理念
+
+- **MOC 降维为框**：打上了 =:moc:= 标签的笔记，在图中不会被渲染成一个 node（避免连线爆炸），而是渲染成一个包裹其成员的**边界框（Subgraph Cluster）**。
+- **主干句代替连线**：MOC 框的标题自动提取自笔记内的 =* 主干句=，将零散的知识点串联成有逻辑的端到端叙述。
+- **渐进式局部图（Subgraph）**：看单篇 MOC 时，只画框内成员，外加向外探出的 N 跳「框外邻居」（由 =neighbor-depth= 控制），有效隔离认知负荷。
+- **多重归属去重**：一个知识点同属于多个 MOC 时，工具能自动在嵌套框中做实画去重，保证 Graphviz 渲染准确且不显杂乱。
+
+* 2. 安装与配置
+
+将本目录加入 =load-path=，并在 Emacs 配置中引入：
+
+#+begin_src emacs-lisp
+(add-to-list 'load-path "~/.emacs.d/lib/denote-moc-graph/")
+(require 'denote-moc-graph)
+
+;; 基础配置
+(setq denote-moc-graph-dir "~/Documents/notes")      ;; Denote 笔记所在的目录
+(setq denote-moc-graph-output-dir "/tmp/wiki-graph") ;; 生成图片的输出目录（避免污染笔记）
+(setq denote-moc-graph-image-format "png")           ;; 渲染格式 (png/svg/pdf)
+
+;; 局部图向外扩展的跳数 (0=不画框外邻居, 1=画一跳邻居, n=BFS扩展)
+(setq denote-moc-graph-neighbor-depth 1)
+#+end_src
+
+*依赖:* 系统需安装 =graphviz= (提供 =dot= 命令)。
+
+* 3. 使用说明
+
+交互式命令（生成图片后会自动在 Emacs 中打开）：
+
+- =M-x denote-moc-graph-overview=
+  **高层视图**。只画 MOC 框（不画普通节点）。如果两个 MOC 共享了底层知识点，它们之间会连线并标明共享数量。
+- =M-x denote-moc-graph-subgraph=
+  **核心局部视图**。选定一个 MOC，渲染它的内部成员与边界邻居。
+  *技巧*：使用 =C-u M-x denote-moc-graph-subgraph= 可以强制展开该 MOC 引用的**嵌套小 MOC**，实现「框套框」下钻。默认情况嵌套 MOC 是收起状态。
+- =M-x denote-moc-graph-full=
+  **全局视图**。尽力而为地画出全库所有节点和所有 MOC 框（笔记极多时可能较乱）。
+- =M-x denote-moc-graph-orphans=
+  **孤儿检测**。在 minibuffer 输出没有出链也没有入链的游离笔记。
+
+批处理命令（适合用在 CI 或 Makefile 中）：
+#+begin_src bash
+emacs -Q --batch -l ~/.emacs.d/lib/denote-moc-graph/denote-moc-graph.el -f denote-moc-graph-batch
+#+end_src
+
+* 4. 笔记书写规范
+
+工具完全复用 Denote 现有的链接格式 =[[denote:ID][描述]]=，不引入任何私有语法。只需遵守以下结构：
+
+** 普通节点 (Atomic Note)
+正常写正文，然后在文末列出关联。**关系应该在连线时显式说明**。
+#+begin_example
+#+title:      算子融合
+#+filetags:   :NPU:
+#+identifier: 20260609T210002
+
+* 正文
+把多个算子合一，减少中间结果落地。
+
+* 关联
+- [[denote:20260609T210003][内存带宽]] — 融合就是为了省带宽
+#+end_example
+
+** MOC 节点 (Map of Content)
+必须满足两个条件：
+1. =#+filetags:= 包含 =moc= 标签。
+2. 包含一个 =* 主干句= 标题，下方直接写连贯的逻辑叙述（夹杂 denote 链接）。
+#+begin_example
+#+title:      MOC 编译优化
+#+filetags:   :moc:NPU:
+#+identifier: 20260609T210102
+
+* 主干句
+从 [[denote:20260609T210010][计算图]] 出发，经 [[denote:20260609T210006][调度]] 与 [[denote:20260609T210002][算子融合]] 降低 [[denote:20260609T210003][内存带宽]] 压力。
+#+end_example
+
+* 5. 开发与测试
+
+本项目自带一个一键测试套件，用于在修改代码后进行视觉回归测试（验证多重归属去重、嵌套 MOC 展开、多跳 BFS 扩展等核心逻辑）。
+
+运行测试：
+#+begin_src bash
+cd ~/.emacs.d/lib/denote-moc-graph/test
+emacs -Q --batch -l ../denote-moc-graph.el -l ./test-gen-and-run.el -f test-denote-moc-graph
+#+end_src
+
+测试脚本会自动：
+1. 在 =test/test-notes/= 动态生成一组测试用例（包含复杂长链、多重归属节点、孤儿节点以及多层嵌套的大 MOC）。
+2. 执行全量批处理生成常规图谱。
+3. 针对 Depth（0/1/2跳）和嵌套 MOC 强制展开生成边界测试比对图。
+4. 所有生成的图片存放在 =test/test-output/= 目录下，供肉眼检查验证。测试产物已被 =.gitignore= 屏蔽。
